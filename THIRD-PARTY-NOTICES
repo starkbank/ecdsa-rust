@@ -25,18 +25,73 @@ every build of this crate. Distributed under the MIT License:
     OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
     THE SOFTWARE.
 
+subtle 2.6.1 - https://github.com/dalek-cryptography/subtle
+Constant-time selection and comparison, which the p256 and p384 crates build
+into every build of this crate. Distributed under the BSD 3-Clause License:
+
+    Copyright (c) 2016-2017 Isis Agora Lovecruft, Henry de Valence. All rights reserved.
+    Copyright (c) 2016-2024 Isis Agora Lovecruft. All rights reserved.
+
+    Redistribution and use in source and binary forms, with or without
+    modification, are permitted provided that the following conditions are
+    met:
+
+    1. Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+
+    2. Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in the
+    documentation and/or other materials provided with the distribution.
+
+    3. Neither the name of the copyright holder nor the names of its
+    contributors may be used to endorse or promote products derived from
+    this software without specific prior written permission.
+
+    THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+    IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+    TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+    PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+    HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+    SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+    TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+    PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+    LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+    NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+    SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
 Rust crates this crate depends on directly. Cargo fetches them from crates.io;
 none is vendored here, and each carries its own licence:
 
     secp256k1, secp256k1-sys   CC0-1.0             https://github.com/rust-bitcoin/rust-secp256k1
+    p256, p384                 Apache-2.0 OR MIT   https://github.com/RustCrypto/elliptic-curves
+    ecdsa                      Apache-2.0 OR MIT   https://github.com/RustCrypto/signatures
     sha2                       MIT OR Apache-2.0   https://github.com/RustCrypto/hashes
     getrandom                  MIT OR Apache-2.0   https://github.com/rust-random/getrandom
     zeroize                    Apache-2.0 OR MIT   https://github.com/RustCrypto/utils
 
+p256, p384 and ecdsa build these in turn, on every target:
+
+    elliptic-curve, signature             Apache-2.0 OR MIT                   https://github.com/RustCrypto/traits
+    primefield, primeorder, wnaf          Apache-2.0 OR MIT                   https://github.com/RustCrypto/elliptic-curves
+    rfc6979                               Apache-2.0 OR MIT                   https://github.com/RustCrypto/signatures
+    hmac                                  MIT OR Apache-2.0                   https://github.com/RustCrypto/MACs
+    crypto-bigint                         Apache-2.0 OR MIT                   https://github.com/RustCrypto/crypto-bigint
+    base16ct, const-oid, der, sec1        Apache-2.0 OR MIT                   https://github.com/RustCrypto/formats
+    cmov, ctutils                         Apache-2.0 OR MIT                   https://github.com/RustCrypto/utils
+    cpubits                               MIT OR Apache-2.0                   https://github.com/RustCrypto/utils
+    fiat-crypto                           MIT OR Apache-2.0 OR BSD-1-Clause   https://github.com/mit-plv/fiat-crypto
+    ff                                    MIT/Apache-2.0                      https://github.com/zkcrypto/ff
+    group                                 MIT/Apache-2.0                      https://github.com/zkcrypto/group
+    rand_core                             MIT OR Apache-2.0                   https://github.com/rust-random/rand_core
+    num-traits                            MIT OR Apache-2.0                   https://github.com/rust-num/num-traits
+    autocfg (build script only)           Apache-2.0 OR MIT                   https://github.com/cuviper/autocfg
+    subtle                                BSD-3-Clause                        https://github.com/dalek-cryptography/subtle
+
 Their own dependencies are pinned in Cargo.lock. Every one this crate builds,
 on any target (cargo tree --target all), is available under the MIT License or
-Apache-2.0, at your choice. Cargo.lock also pins optional dependencies of
-secp256k1 that this crate does not enable and never builds.
+Apache-2.0, at your choice, except subtle, whose licence is reproduced above.
+Cargo.lock also pins optional dependencies of secp256k1 that this crate does
+not enable and never builds.
 
 Everything else in this repository, including the DER, PEM, base64 and hex
 code under src/, is original work of Stark Bank S.A. and is covered by LICENSE.

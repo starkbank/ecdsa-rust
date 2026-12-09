@@ -8,9 +8,10 @@
 
 use std::cell::Cell;
 
-use starkbank_ecdsa::{Error, PrivateKey, ecdsa};
+use starkbank_ecdsa::{Curve, Error, PrivateKey, ecdsa};
 
 const PRIVATE_PEM: &str = include_str!("fixtures/privateKey.pem");
+const P384_PRIVATE_PEM: &str = include_str!("fixtures/p384PrivateKey.pem");
 
 #[derive(Clone, Copy)]
 enum Source {
@@ -117,6 +118,51 @@ fn new_key_takes_an_in_range_draw_as_it_is() {
     assert_eq!(DRAWS.get(), 2);
 
     let private_key = PrivateKey::from_pem(PRIVATE_PEM).unwrap();
+    let signature = ecdsa::sign(b"custom source", &private_key).unwrap();
+    assert!(ecdsa::verify(b"custom source", &signature, &private_key.public_key()));
+}
+
+#[test]
+fn secp384r1_key_loads_without_drawing() {
+    // There is no context to blind, so a failing generator does not stop a key from loading.
+    use_source(Source::Failing);
+    let private_key = PrivateKey::from_pem(P384_PRIVATE_PEM).unwrap();
+    assert_eq!(private_key.curve(), Curve::Secp384r1);
+    assert_eq!(DRAWS.get(), 0);
+}
+
+#[test]
+fn secp384r1_sign_fails_when_the_generator_fails() {
+    use_source(Source::Failing);
+    let private_key = PrivateKey::from_pem(P384_PRIVATE_PEM).unwrap();
+    assert_eq!(ecdsa::sign(b"no fallback", &private_key), Err(Error::Entropy));
+    // The hedge's 32 bytes are the only draw, so it is the draw that failed.
+    assert_eq!(DRAWS.get(), 1);
+}
+
+#[test]
+fn secp384r1_new_key_fails_when_the_generator_fails() {
+    use_source(Source::Failing);
+    assert_eq!(PrivateKey::new_on_curve(Curve::Secp384r1).unwrap_err(), Error::Entropy);
+    assert_eq!(DRAWS.get(), 1);
+}
+
+#[test]
+fn secp384r1_new_key_gives_up_after_64_draws_outside_the_range() {
+    // 48 bytes of 0xff are above the curve order, so every draw is discarded.
+    use_source(Source::Filling(0xff));
+    assert_eq!(PrivateKey::new_on_curve(Curve::Secp384r1).unwrap_err(), Error::Entropy);
+    assert_eq!(DRAWS.get(), 64);
+}
+
+#[test]
+fn secp384r1_new_key_takes_an_in_range_draw_as_it_is() {
+    use_source(Source::Filling(0x01));
+    let private_key = PrivateKey::new_on_curve(Curve::Secp384r1).unwrap();
+    assert_eq!(*private_key.to_hex(), "01".repeat(48));
+    // One draw for the secret, and none for blinding.
+    assert_eq!(DRAWS.get(), 1);
+
     let signature = ecdsa::sign(b"custom source", &private_key).unwrap();
     assert!(ecdsa::verify(b"custom source", &signature, &private_key.public_key()));
 }

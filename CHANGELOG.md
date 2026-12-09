@@ -12,6 +12,17 @@ Given a version number MAJOR.MINOR.PATCH, increment:
 - PATCH version when backwards compatible bug **fixes** are implemented.
 
 
+## [Unreleased]
+### Added
+- secp384r1 (P-384) curve, signing and verifying with SHA-384 by default
+- prime256v1 (P-256) curve, signing and verifying with SHA-256
+- `Curve`, with `PrivateKey::new_on_curve`, `PrivateKey::from_hex_on_curve`, `PublicKey::from_hex_on_curve`, `PublicKey::from_compressed_on_curve` and `curve()` on both keys; every constructor without a curve still means secp256k1
+- The RustCrypto p256, p384 and ecdsa crates as the engine for prime256v1 and secp384r1, with hedged RFC 6979 nonces and low-s signatures; secp256k1 stays on libsecp256k1
+### Changed
+- The range check against the key's curve moves from `Signature::from_der` to `ecdsa::verify`: a secp256k1 r or s at or above n now parses, and verify returns false.
+- prime256v1 key files load instead of failing with Error::Curve
+- `Error::Curve` reads "the curve is not supported, or the point is not on it"
+
 ## 0.1.0 (unreleased)
 
 The first version of the crate.

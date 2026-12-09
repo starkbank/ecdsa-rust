@@ -434,17 +434,26 @@ fn truncated_signature_der_rejected() {
 
 #[test]
 fn signature_out_of_range_rejected() {
+    // DER carries no curve, so r or s at or above n parses and verify refuses it against the key.
+    let public_key = PublicKey::from_pem(PUBLIC_PEM).unwrap();
     let mut one = [0u8; 32];
     one[31] = 1;
     let r_equals_order = signature_der(&ORDER, &one);
     assert_eq!(r_equals_order[..5], [0x30, 0x26, 0x02, 0x21, 0x00]);
-    assert_eq!(Signature::from_der(&r_equals_order, false).unwrap_err(), Error::Range);
+    let signature = Signature::from_der(&r_equals_order, false).unwrap();
+    assert_eq!(signature.to_der(false).unwrap(), r_equals_order);
+    assert!(!ecdsa::verify(MESSAGE, &signature, &public_key));
 
     let s_equals_order = signature_der(&one, &ORDER);
-    assert_eq!(Signature::from_der(&s_equals_order, false).unwrap_err(), Error::Range);
+    let signature = Signature::from_der(&s_equals_order, false).unwrap();
+    assert!(!ecdsa::verify(MESSAGE, &signature, &public_key));
 
     let negative_r = [0x30, 0x06, 0x02, 0x01, 0x80, 0x02, 0x01, 0x01];
     assert_eq!(Signature::from_der(&negative_r, false).unwrap_err(), Error::Range);
+
+    // 49 bytes once the sign byte is dropped: wider than any curve's order.
+    let wide_r = [&[0x30, 0x36, 0x02, 0x31, 0x01][..], &[0x00; 48], &[0x02, 0x01, 0x01]].concat();
+    assert_eq!(Signature::from_der(&wide_r, false).unwrap_err(), Error::Range);
 }
 
 #[test]
@@ -550,7 +559,10 @@ fn error_messages_are_distinct() {
         assert!(!messages[index + 1..].contains(message));
     }
     let boxed: Box<dyn std::error::Error> = Box::new(Error::Curve);
-    assert_eq!(boxed.to_string(), "the key was issued for a curve other than secp256k1");
+    assert_eq!(
+        boxed.to_string(),
+        "the curve is not supported, or the point is not on it"
+    );
 }
 
 // ------------------------------------------------------------------ helpers

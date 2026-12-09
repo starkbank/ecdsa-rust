@@ -1,15 +1,14 @@
-//! Just enough DER for the two shapes Stark key files use. This is not a general ASN.1 parser and
-//! should not become one: every tag is checked, every length is minimal and bounded, and every
-//! structure must consume exactly its input, because these bytes arrive from disk and the checks
-//! they carry are the ones that catch a wrong-curve key or a corrupted key pair.
+//! Just enough DER for the three shapes Stark keys and signatures use. This is not a general ASN.1
+//! parser and should not become one: every tag is checked, every length is minimal and bounded, and
+//! every structure must consume exactly its input, because these bytes arrive from disk and the
+//! checks they carry are the ones that catch a wrong-curve key or a corrupted key pair.
 
 use zeroize::Zeroizing;
 
-use crate::Error;
+use crate::{Curve, Error};
 
-pub(crate) const SECRET_BYTES: usize = 32;
-/// An uncompressed SEC1 point: the 0x04 tag, then X and Y.
-pub(crate) const POINT_BYTES: usize = 65;
+/// The widest secret, r, s or coordinate of any curve: secp384r1's.
+pub(crate) const MAX_WIDTH: usize = 48;
 
 const INTEGER: u8 = 0x02;
 const BIT_STRING: u8 = 0x03;
@@ -18,104 +17,237 @@ const OBJECT_IDENTIFIER: u8 = 0x06;
 const SEQUENCE: u8 = 0x30;
 const CONTEXT_0: u8 = 0xa0;
 const CONTEXT_1: u8 = 0xa1;
+/// The first byte of a long-form length whose count fits one byte.
+const LONG_FORM_ONE_BYTE: u8 = 0x81;
 
-/// OBJECT IDENTIFIER 1.3.132.0.10, secp256k1.
-const CURVE_OID: [u8; 7] = [OBJECT_IDENTIFIER, 0x05, 0x2b, 0x81, 0x04, 0x00, 0x0a];
 /// OBJECT IDENTIFIER 1.2.840.10045.2.1, id-ecPublicKey.
 const PUBLIC_KEY_OID: [u8; 9] = [OBJECT_IDENTIFIER, 0x07, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x02, 0x01];
+/// OBJECT IDENTIFIER 1.3.132.0.10, secp256k1.
+const SECP256K1_OID: [u8; 7] = [OBJECT_IDENTIFIER, 0x05, 0x2b, 0x81, 0x04, 0x00, 0x0a];
+/// OBJECT IDENTIFIER 1.2.840.10045.3.1.7, prime256v1.
+const PRIME256V1_OID: [u8; 10] = [OBJECT_IDENTIFIER, 0x08, 0x2a, 0x86, 0x48, 0xce, 0x3d, 0x03, 0x01, 0x07];
+/// OBJECT IDENTIFIER 1.3.132.0.34, secp384r1.
+const SECP384R1_OID: [u8; 7] = [OBJECT_IDENTIFIER, 0x05, 0x2b, 0x81, 0x04, 0x00, 0x22];
 
-/// BIT STRING 00 04 X Y: tag, length, the unused-bits count, then the point.
-const POINT_FIELD_BYTES: usize = 3 + POINT_BYTES;
-const PRIVATE_KEY_BODY_BYTES: usize = 3 + (2 + SECRET_BYTES) + (2 + CURVE_OID.len()) + (2 + POINT_FIELD_BYTES);
-const ALGORITHM_BYTES: usize = PUBLIC_KEY_OID.len() + CURVE_OID.len();
-const PUBLIC_KEY_BODY_BYTES: usize = (2 + ALGORITHM_BYTES) + POINT_FIELD_BYTES;
-
-// The writers emit every length in DER's one-byte short form.
-const _: () = assert!(PRIVATE_KEY_BODY_BYTES < 128 && PUBLIC_KEY_BODY_BYTES < 128);
+// The writers emit a length in the short form below 128 and as 0x81 and one byte from 128, so every
+// body must stay below 256: the widest key on the longest OID, and two 48-byte INTEGERs. Only a
+// secp384r1 private key's SEQUENCE, 164 bytes, takes the long form.
+const _: () = assert!(
+    private_key_body_bytes(MAX_WIDTH, PRIME256V1_OID.len()) < 256
+        && public_key_body_bytes(MAX_WIDTH, PRIME256V1_OID.len()) < 256
+        && 2 * (3 + MAX_WIDTH) < 256
+);
 
 /// Reads SEC1, `SEQUENCE { INTEGER 1, OCTET STRING secret, [0] { OID curve }, [1] { BIT STRING
 /// 00 04 X Y } }`. RFC 5915 marks [0] and [1] OPTIONAL; both are required here, as the Python
 /// reference effectively requires them, so the curve check and the key-pair check can never be
-/// skipped by leaving one out. Returns the secret as stored, 1 to 32 bytes, and the point.
-pub(crate) fn read_private_key(der: &[u8]) -> Result<(&[u8], [u8; POINT_BYTES]), Error> {
+/// skipped by leaving one out. Returns the curve, the secret as stored, 1 byte up to the curve's
+/// width, and the point.
+pub(crate) fn read_private_key(der: &[u8]) -> Result<(Curve, &[u8], &[u8]), Error> {
     let body = read_exact(der, SEQUENCE)?;
     let (version, rest) = read(body, INTEGER)?;
     if version != [1] {
         return Err(Error::Encoding);
     }
     let (secret, rest) = read(rest, OCTET_STRING)?;
-    if secret.is_empty() || secret.len() > SECRET_BYTES {
+    if secret.is_empty() {
         return Err(Error::Encoding);
     }
+    // The curve is read before the secret's width is checked against it, so a key on a curve this
+    // crate does not support is Error::Curve whatever the width of its secret.
     let (curve, rest) = read(rest, CONTEXT_0)?;
-    check_curve(read_exact(curve, OBJECT_IDENTIFIER)?)?;
+    let curve = read_curve(read_exact(curve, OBJECT_IDENTIFIER)?)?;
+    if secret.len() > curve.width() {
+        return Err(Error::Encoding);
+    }
     let (point, rest) = read(rest, CONTEXT_1)?;
-    let point = read_point(point)?;
+    let point = read_point(point, curve)?;
     if !rest.is_empty() {
         return Err(Error::Encoding);
     }
-    Ok((secret, point))
+    Ok((curve, secret, point))
 }
 
 /// Reads SubjectPublicKeyInfo, `SEQUENCE { SEQUENCE { OID ecPublicKey, OID curve }, BIT STRING
 /// 00 04 X Y }`.
-pub(crate) fn read_public_key(der: &[u8]) -> Result<[u8; POINT_BYTES], Error> {
+pub(crate) fn read_public_key(der: &[u8]) -> Result<(Curve, &[u8]), Error> {
     let body = read_exact(der, SEQUENCE)?;
     let (algorithm, point) = read(body, SEQUENCE)?;
     let (algorithm_oid, curve) = read(algorithm, OBJECT_IDENTIFIER)?;
     if algorithm_oid != &PUBLIC_KEY_OID[2..] {
         return Err(Error::Encoding);
     }
-    check_curve(read_exact(curve, OBJECT_IDENTIFIER)?)?;
-    read_point(point)
+    let curve = read_curve(read_exact(curve, OBJECT_IDENTIFIER)?)?;
+    Ok((curve, read_point(point, curve)?))
 }
 
-/// Writes SEC1 with the secret at full width, 32 bytes, as OpenSSL does. The buffer is allocated
+/// Reads `SEQUENCE { INTEGER r, INTEGER s }` and returns r and s right-aligned at the widest
+/// curve's width. The whole structure is checked before either value, so malformed DER is
+/// [`Error::Encoding`] whatever its integers hold, as libsecp256k1 reports it. A negative integer,
+/// or one wider than [`MAX_WIDTH`] once its sign byte is dropped, is [`Error::Range`]. Zero parses;
+/// whether a value is below the curve's order is for verification to decide, since DER carries no
+/// curve.
+pub(crate) fn read_signature(der: &[u8]) -> Result<([u8; MAX_WIDTH], [u8; MAX_WIDTH]), Error> {
+    let body = read_exact(der, SEQUENCE)?;
+    let (r, rest) = read_integer(body)?;
+    let (s, rest) = read_integer(rest)?;
+    if !rest.is_empty() {
+        return Err(Error::Encoding);
+    }
+    Ok((read_unsigned(r)?, read_unsigned(s)?))
+}
+
+/// Writes SEC1 with the secret at the curve's full width, as OpenSSL does. The buffer is allocated
 /// once at its final size, so the secret is never left behind by a reallocation.
-pub(crate) fn write_private_key(secret: &[u8; SECRET_BYTES], point: &[u8; POINT_BYTES]) -> Zeroizing<Vec<u8>> {
-    let mut der = Zeroizing::new(Vec::with_capacity(2 + PRIVATE_KEY_BODY_BYTES));
-    der.extend_from_slice(&[SEQUENCE, PRIVATE_KEY_BODY_BYTES as u8, INTEGER, 1, 1]);
-    der.extend_from_slice(&[OCTET_STRING, SECRET_BYTES as u8]);
+pub(crate) fn write_private_key(curve: Curve, secret: &[u8], point: &[u8]) -> Zeroizing<Vec<u8>> {
+    let oid = curve_oid(curve);
+    let body_bytes = private_key_body_bytes(curve.width(), oid.len());
+    let mut der = Zeroizing::new(Vec::with_capacity(header_bytes(body_bytes) + body_bytes));
+    push_header(&mut der, SEQUENCE, body_bytes);
+    der.extend_from_slice(&[INTEGER, 1, 1]);
+    push_header(&mut der, OCTET_STRING, secret.len());
     der.extend_from_slice(secret);
-    der.extend_from_slice(&[CONTEXT_0, CURVE_OID.len() as u8]);
-    der.extend_from_slice(&CURVE_OID);
-    der.extend_from_slice(&[CONTEXT_1, POINT_FIELD_BYTES as u8]);
+    push_header(&mut der, CONTEXT_0, oid.len());
+    der.extend_from_slice(oid);
+    push_header(&mut der, CONTEXT_1, point_field_bytes(curve.width()));
     push_point(&mut der, point);
     der
 }
 
-pub(crate) fn write_public_key(point: &[u8; POINT_BYTES]) -> Vec<u8> {
-    let mut der = Vec::with_capacity(2 + PUBLIC_KEY_BODY_BYTES);
-    der.extend_from_slice(&[SEQUENCE, PUBLIC_KEY_BODY_BYTES as u8, SEQUENCE, ALGORITHM_BYTES as u8]);
+pub(crate) fn write_public_key(curve: Curve, point: &[u8]) -> Vec<u8> {
+    let oid = curve_oid(curve);
+    let body_bytes = public_key_body_bytes(curve.width(), oid.len());
+    let mut der = Vec::with_capacity(header_bytes(body_bytes) + body_bytes);
+    push_header(&mut der, SEQUENCE, body_bytes);
+    push_header(&mut der, SEQUENCE, PUBLIC_KEY_OID.len() + oid.len());
     der.extend_from_slice(&PUBLIC_KEY_OID);
-    der.extend_from_slice(&CURVE_OID);
+    der.extend_from_slice(oid);
     push_point(&mut der, point);
     der
 }
 
-fn push_point(der: &mut Vec<u8>, point: &[u8; POINT_BYTES]) {
-    der.extend_from_slice(&[BIT_STRING, (1 + POINT_BYTES) as u8, 0]);
+/// Writes r and s as minimal INTEGERs: no leading zero byte except the one that keeps a value with
+/// its top bit set positive.
+pub(crate) fn write_signature(r: &[u8; MAX_WIDTH], s: &[u8; MAX_WIDTH]) -> Vec<u8> {
+    let (r, s) = (magnitude(r), magnitude(s));
+    let body_bytes = integer_bytes(r) + integer_bytes(s);
+    let mut der = Vec::with_capacity(header_bytes(body_bytes) + body_bytes);
+    push_header(&mut der, SEQUENCE, body_bytes);
+    push_integer(&mut der, r);
+    push_integer(&mut der, s);
+    der
+}
+
+/// INTEGER 1, the secret, [0] around the OID and [1] around the BIT STRING.
+const fn private_key_body_bytes(width: usize, oid_bytes: usize) -> usize {
+    3 + (2 + width) + (2 + oid_bytes) + (2 + point_field_bytes(width))
+}
+
+/// The algorithm SEQUENCE around both OIDs, then the BIT STRING.
+const fn public_key_body_bytes(width: usize, oid_bytes: usize) -> usize {
+    (2 + PUBLIC_KEY_OID.len() + oid_bytes) + point_field_bytes(width)
+}
+
+/// BIT STRING 00 04 X Y: tag, length, the unused-bits count, then the point.
+const fn point_field_bytes(width: usize) -> usize {
+    3 + 1 + 2 * width
+}
+
+fn header_bytes(length: usize) -> usize {
+    if length < 128 {
+        return 2;
+    }
+    3
+}
+
+/// Every length the writers emit is below 256, as the assertion above guarantees.
+fn push_header(der: &mut Vec<u8>, tag: u8, length: usize) {
+    if length < 128 {
+        der.extend_from_slice(&[tag, length as u8]);
+        return;
+    }
+    der.extend_from_slice(&[tag, LONG_FORM_ONE_BYTE, length as u8]);
+}
+
+fn push_point(der: &mut Vec<u8>, point: &[u8]) {
+    push_header(der, BIT_STRING, 1 + point.len());
+    der.push(0);
     der.extend_from_slice(point);
 }
 
-fn check_curve(oid: &[u8]) -> Result<(), Error> {
-    if oid != &CURVE_OID[2..] {
-        return Err(Error::Curve);
-    }
-    Ok(())
+/// The value without its leading zero bytes, keeping one byte so that zero is still written.
+fn magnitude(value: &[u8; MAX_WIDTH]) -> &[u8] {
+    let zeros = value.iter().take_while(|&&byte| byte == 0).count();
+    &value[zeros.min(MAX_WIDTH - 1)..]
 }
 
-/// A BIT STRING holding a point: no unused bits, the 0x04 uncompressed tag, X and Y, and nothing
-/// else.
-fn read_point(der: &[u8]) -> Result<[u8; POINT_BYTES], Error> {
+fn integer_bytes(magnitude: &[u8]) -> usize {
+    2 + usize::from(magnitude[0] >= 0x80) + magnitude.len()
+}
+
+fn push_integer(der: &mut Vec<u8>, magnitude: &[u8]) {
+    let sign_byte = magnitude[0] >= 0x80;
+    push_header(der, INTEGER, usize::from(sign_byte) + magnitude.len());
+    if sign_byte {
+        der.push(0);
+    }
+    der.extend_from_slice(magnitude);
+}
+
+fn curve_oid(curve: Curve) -> &'static [u8] {
+    match curve {
+        Curve::Secp256k1 => &SECP256K1_OID,
+        Curve::Prime256v1 => &PRIME256V1_OID,
+        Curve::Secp384r1 => &SECP384R1_OID,
+    }
+}
+
+/// The curve an OID body names, or [`Error::Curve`] for any curve this crate does not support.
+fn read_curve(oid: &[u8]) -> Result<Curve, Error> {
+    [Curve::Secp256k1, Curve::Prime256v1, Curve::Secp384r1]
+        .into_iter()
+        .find(|&curve| curve_oid(curve)[2..] == *oid)
+        .ok_or(Error::Curve)
+}
+
+/// A BIT STRING holding a point on `curve`: no unused bits, the 0x04 uncompressed tag, X and Y at
+/// the curve's width, and nothing else.
+fn read_point(der: &[u8], curve: Curve) -> Result<&[u8], Error> {
     let body = read_exact(der, BIT_STRING)?;
     let Some((0, point)) = body.split_first() else {
         return Err(Error::Encoding);
     };
-    if point.first() != Some(&0x04) {
+    if point.first() != Some(&0x04) || point.len() != 1 + 2 * curve.width() {
         return Err(Error::Encoding);
     }
-    point.try_into().map_err(|_| Error::Encoding)
+    Ok(point)
+}
+
+/// One INTEGER's content as written: at least one byte, and no leading 0x00 or 0xff that only
+/// repeats the sign of the byte after it, the two paddings libsecp256k1 refuses.
+fn read_integer(der: &[u8]) -> Result<(&[u8], &[u8]), Error> {
+    let (integer, rest) = read(der, INTEGER)?;
+    match integer {
+        [] => Err(Error::Encoding),
+        [0x00, next, ..] if next & 0x80 == 0 => Err(Error::Encoding),
+        [0xff, next, ..] if next & 0x80 != 0 => Err(Error::Encoding),
+        _ => Ok((integer, rest)),
+    }
+}
+
+/// A minimal INTEGER's value, right-aligned: negative or wider than [`MAX_WIDTH`] bytes once the
+/// one allowed 0x00 sign byte is dropped is [`Error::Range`].
+fn read_unsigned(integer: &[u8]) -> Result<[u8; MAX_WIDTH], Error> {
+    if integer.first().is_some_and(|&first| first & 0x80 != 0) {
+        return Err(Error::Range);
+    }
+    let digits = integer.strip_prefix(&[0]).unwrap_or(integer);
+    if digits.len() > MAX_WIDTH {
+        return Err(Error::Range);
+    }
+    let mut value = [0u8; MAX_WIDTH];
+    value[MAX_WIDTH - digits.len()..].copy_from_slice(digits);
+    Ok(value)
 }
 
 /// Reads one element that must account for every byte it was handed.

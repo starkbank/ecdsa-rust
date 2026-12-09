@@ -89,17 +89,18 @@ secp256k1 only, which is the curve the Stark APIs use.
 ### Sample code
 
 ```rust
-use starkbank_ecdsa::{Error, PrivateKey, ecdsa};
+use std::error::Error;
+use std::fs;
 
-fn main() -> Result<(), Error> {
-    let pem = "-----BEGIN EC PRIVATE KEY-----\n\
-               MHQCAQEEIODvZuS34wFbt0X53+P5EnSj6tMjfVK01dD1dgDH02RzoAcGBSuBBAAK\n\
-               oUQDQgAE/nvHu/SQQaos9TUljQsUuKI15Zr5SabPrbwtbfT/408rkVVzq8vAisbB\n\
-               RmpeRREXj5aog/Mq8RrdYy75W9q/Ig==\n\
-               -----END EC PRIVATE KEY-----\n";
+use starkbank_ecdsa::{PrivateKey, ecdsa};
+
+fn main() -> Result<(), Box<dyn Error>> {
+    // The contents of your private key file, for example one made with
+    // `openssl ecparam -name secp256k1 -genkey -out privateKey.pem`.
+    let pem = fs::read_to_string("privateKey.pem")?;
     let message = br#"{"transfer":{"amount":100}}"#;
 
-    let private_key = PrivateKey::from_pem(pem)?;
+    let private_key = PrivateKey::from_pem(&pem)?;
     let signature = ecdsa::sign(message, &private_key)?;
 
     // This is what the Digital-Signature request header carries.

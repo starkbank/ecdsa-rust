@@ -19,7 +19,7 @@ const OPENSSL_SIGNATURE: &[u8] = include_bytes!("fixtures/signatureDer.txt");
 const WRONG_CURVE_PEM: &str = include_str!("fixtures/wrongCurve.pem");
 const FOREIGN_POINT_DER: &[u8] = include_bytes!("fixtures/foreignPoint.der");
 
-const FIXTURE_SECRET: &str = "e0ef66e4b7e3015bb745f9dfe3f91274a3ead3237d52b4d5d0f57600c7d36473";
+const FIXTURE_SECRET: &str = "cc2e094d893b178fee79f2897979dca38207fde57482261519e39c825fee7651";
 const ORDER_HEX: &str = "fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141";
 /// n, the curve order, which no secret and no signature integer may reach.
 const ORDER: [u8; 32] = [
@@ -502,9 +502,14 @@ fn noncanonical_base64_rejected() {
         Error::Encoding
     );
 
-    let url_safe = canonical.replace('+', "-").replace('/', "_");
-    assert_ne!(url_safe, canonical);
-    assert_eq!(Signature::from_base64(&url_safe, false).unwrap_err(), Error::Encoding);
+    // The bare form of this signature has no '+' or '/'; behind its recovery byte it has.
+    let recoverable = Signature::from_der(&[&[27][..], OPENSSL_SIGNATURE].concat(), true)
+        .unwrap()
+        .to_base64(true)
+        .unwrap();
+    let url_safe = recoverable.replace('+', "-").replace('/', "_");
+    assert_ne!(url_safe, recoverable);
+    assert_eq!(Signature::from_base64(&url_safe, true).unwrap_err(), Error::Encoding);
 }
 
 // ------------------------------------------------------------------ the rest of the surface

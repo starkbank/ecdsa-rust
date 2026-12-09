@@ -1,0 +1,42 @@
+Third-party notices
+===================
+
+libsecp256k1 0.8.0 - https://github.com/bitcoin-core/secp256k1
+Compiled from the C sources the secp256k1-sys crate bundles and linked into
+every build of this crate. Distributed under the MIT License:
+
+    Copyright (c) 2013 Pieter Wuille
+
+    Permission is hereby granted, free of charge, to any person obtaining a copy
+    of this software and associated documentation files (the "Software"), to deal
+    in the Software without restriction, including without limitation the rights
+    to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+    copies of the Software, and to permit persons to whom the Software is
+    furnished to do so, subject to the following conditions:
+
+    The above copyright notice and this permission notice shall be included in
+    all copies or substantial portions of the Software.
+
+    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+    AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+    LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+    OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+    THE SOFTWARE.
+
+Rust crates this crate depends on directly. Cargo fetches them from crates.io;
+none is vendored here, and each carries its own licence:
+
+    secp256k1, secp256k1-sys   CC0-1.0             https://github.com/rust-bitcoin/rust-secp256k1
+    sha2                       MIT OR Apache-2.0   https://github.com/RustCrypto/hashes
+    getrandom                  MIT OR Apache-2.0   https://github.com/rust-random/getrandom
+    zeroize                    Apache-2.0 OR MIT   https://github.com/RustCrypto/utils
+
+Their own dependencies are pinned in Cargo.lock. Every one this crate builds,
+on any target (cargo tree --target all), is available under the MIT License or
+Apache-2.0, at your choice. Cargo.lock also pins optional dependencies of
+secp256k1 that this crate does not enable and never builds.
+
+Everything else in this repository, including the DER, PEM, base64 and hex
+code under src/, is original work of Stark Bank S.A. and is covered by LICENSE.

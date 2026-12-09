@@ -4,8 +4,9 @@ use std::fmt;
 /// three that Rust's types make unreachable (argument, memory and internal).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Error {
-    /// The system random number generator was unavailable: when a key was generated, when one was
-    /// loaded (the draw that blinds the context before the public key is derived) or when signing.
+    /// The system random number generator was unavailable: when a key was generated, when a
+    /// secp256k1 key was loaded (the draw that blinds the context before the public key is derived;
+    /// loading a prime256v1 or secp384r1 key draws nothing) or when signing.
     Entropy,
     /// The input was not valid DER, PEM, hex or base64.
     Encoding,
@@ -13,7 +14,8 @@ pub enum Error {
     Range,
     /// The public key does not match the private key it was stored with.
     KeyPair,
-    /// The key was issued for a curve other than secp256k1.
+    /// The key was issued for a curve this crate does not support, or its point is not on its
+    /// curve.
     Curve,
 }
 
@@ -24,7 +26,7 @@ impl fmt::Display for Error {
             Error::Encoding => "the input was not valid DER, PEM, hex or base64",
             Error::Range => "the value was outside the range the curve allows",
             Error::KeyPair => "the public key does not match the private key it was stored with",
-            Error::Curve => "the key was issued for a curve other than secp256k1",
+            Error::Curve => "the curve is not supported, or the point is not on it",
         };
         formatter.write_str(message)
     }

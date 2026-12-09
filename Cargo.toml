@@ -1,17 +1,22 @@
 [package]
 name = "starkbank-ecdsa"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.88"
-description = "ECDSA over secp256k1 for the Stark Bank and Stark Infra APIs"
+description = "ECDSA over secp256k1, P-256 and P-384 for the Stark Bank and Stark Infra APIs"
 license = "MIT"
 repository = "https://github.com/starkbank/ecdsa-rust"
 readme = "README.md"
-keywords = ["ecdsa", "secp256k1", "signature", "starkbank"]
+keywords = ["ecdsa", "secp256k1", "p384", "signature", "starkbank"]
 categories = ["cryptography"]
 
 [dependencies]
+# Renamed so the crate does not clash with this crate's own `ecdsa` module.
+ecdsa-core = { package = "ecdsa", version = "0.17.1", default-features = false, features = ["algorithm"] }
 getrandom = "0.4"
+# No precomputed-tables: they need the curve crates' std feature.
+p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
+p384 = { version = "0.14", default-features = false, features = ["ecdsa"] }
 secp256k1 = { version = "0.33", features = ["recovery"] }
 sha2 = { version = "0.11", default-features = false }
 zeroize = "1"

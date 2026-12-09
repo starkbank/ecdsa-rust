@@ -29,7 +29,7 @@ pub(crate) fn write(der: &[u8], label: &str) -> String {
 }
 
 /// Decodes the first block with this exact label. Searching by label is what skips the
-/// EC PARAMETERS block OpenSSL writes ahead of a secp256k1 private key; whatever precedes the
+/// EC PARAMETERS block OpenSSL writes ahead of a private key; whatever precedes the
 /// BEGIN line or follows the END line is ignored, as ecdsa-c ignores it.
 pub(crate) fn read(pem: &str, label: &str) -> Result<Zeroizing<Vec<u8>>, Error> {
     let begin = format!("-----BEGIN {label}-----");

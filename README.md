@@ -97,7 +97,7 @@ licences are listed in [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES).
 
 ```toml
 [dependencies]
-starkbank-ecdsa = "0.1.0"
+starkbank-ecdsa = "0.2.0"
 ```
 
 Rust 1.88 or later. libsecp256k1 is compiled from source as part of the build,

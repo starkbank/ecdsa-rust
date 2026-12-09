@@ -13,6 +13,8 @@ Given a version number MAJOR.MINOR.PATCH, increment:
 
 
 ## [Unreleased]
+
+## [0.2.0] - 2026-12-09
 ### Added
 - secp384r1 (P-384) curve, signing and verifying with SHA-384 by default
 - prime256v1 (P-256) curve, signing and verifying with SHA-256
@@ -23,7 +25,7 @@ Given a version number MAJOR.MINOR.PATCH, increment:
 - prime256v1 key files load instead of failing with Error::Curve
 - `Error::Curve` reads "the curve is not supported, or the point is not on it"
 
-## 0.1.0 (unreleased)
+## [0.1.0] - 2026-12-09
 
 The first version of the crate.
 

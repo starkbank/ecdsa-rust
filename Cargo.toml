@@ -1,6 +1,6 @@
 [package]
 name = "starkbank-ecdsa"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.88"
 description = "ECDSA over secp256k1, P-256 and P-384 for the Stark Bank and Stark Infra APIs"
